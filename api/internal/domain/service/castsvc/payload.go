@@ -91,6 +91,7 @@ type CastHeal struct {
 	Rolls    []combatsvc.BreakdownDie `json:"rolls,omitempty"`
 	Constant int                      `json:"constant"`
 	Total    int                      `json:"total"`
+	Entered  bool                     `json:"entered,omitempty"`
 	Full     bool                     `json:"full,omitempty"`
 	OnOther  bool                     `json:"onOther,omitempty"`
 	HPBefore *int                     `json:"hpBefore,omitempty"`
@@ -105,7 +106,12 @@ func toCastHeal(h *HealResult) *CastHeal {
 	}
 	out := &CastHeal{Total: h.Total, Full: h.Full, OnOther: h.OnOther, HPBefore: h.HPBefore, HPAfter: h.HPAfter}
 	if r := h.Roll; r != nil {
-		out.Dice, out.Constant = r.Formula, r.Total
+		out.Dice, out.Entered = r.Formula, r.Entered
+		if r.Entered {
+			out.Constant = h.Constant
+			return out
+		}
+		out.Constant = r.Total
 		out.Rolls = make([]combatsvc.BreakdownDie, len(r.Dice))
 		for i, d := range r.Dice {
 			out.Rolls[i] = combatsvc.BreakdownDie(d)
@@ -133,6 +139,7 @@ type FormulaRoll struct {
 	Formula string                   `json:"formula"`
 	Dice    []combatsvc.BreakdownDie `json:"dice"`
 	Total   int                      `json:"total"`
+	Entered bool                     `json:"entered,omitempty"`
 	Parts   []FormulaRoll            `json:"parts,omitempty"`
 	// Step is the dice step (round or instance number) of the roll; absent
 	// without steps and on casts logged before steps existed.
@@ -316,7 +323,7 @@ func formulaRoll(roll Roll) FormulaRoll {
 	for i, die := range roll.Dice {
 		dice[i] = combatsvc.BreakdownDie(die)
 	}
-	out := FormulaRoll{Formula: roll.Formula, Dice: dice, Total: roll.Total, Step: roll.Step}
+	out := FormulaRoll{Formula: roll.Formula, Dice: dice, Total: roll.Total, Entered: roll.Entered, Step: roll.Step}
 	for _, p := range roll.Parts {
 		out.Parts = append(out.Parts, formulaRoll(p))
 	}

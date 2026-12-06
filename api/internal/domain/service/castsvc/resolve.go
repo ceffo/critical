@@ -11,49 +11,34 @@ import (
 	"github.com/ceffo/critical/api/pkg/formula"
 )
 
-// roll evaluates f at the caster level, recording every die.
-func (s *service) roll(f *formula.Formula, level int) (Roll, error) {
-	r := Roll{Formula: f.String()}
-	total, err := f.Eval(level, func(sides int) int {
-		v := s.Dice.RollDie(sides)
-		r.Dice = append(r.Dice, DieRoll{Sides: sides, Value: v})
-		return v
-	})
-	if err != nil {
-		return Roll{}, fmt.Errorf("roll %s at level %d: %w", f, level, err)
-	}
-	r.Total = total
-	return r, nil
-}
-
 // rollDamage rolls a damage entry at the caster level: the dice of the
 // level's row, once per instance, every round it repeats. A damage made of
 // parts rolls each part of each instance once, in the data's order (ADR 0008
 // step 13). d is the entry's damage, or the damage of the cast-time mode
 // picked (ADR 0008 step 14).
-func (s *service) rollDamage(e spelleffectsvc.Entry, d *spelleffectsvc.Damage, level int) (*DamageResult, error) {
+func (r effectRoller) rollDamage(e spelleffectsvc.Entry, d *spelleffectsvc.Damage) (*DamageResult, error) {
 	if d.Steps != nil {
-		return s.rollDamageSteps(d, level)
+		return r.rollDamageSteps(d)
 	}
 	if len(d.Parts) > 0 {
-		return s.rollDamageParts(e, d, level)
+		return r.rollDamageParts(e, d)
 	}
-	dice := d.DiceAt(level)
+	dice := d.DiceAt(r.level)
 	if dice == nil {
-		return nil, fmt.Errorf("no damage dice at caster level %d", level)
+		return nil, fmt.Errorf("no damage dice at caster level %d", r.level)
 	}
 	out := &DamageResult{Dice: dice.String(), Type: d.Type, Instances: 1, Rounds: 1}
-	if err := s.rollRepeats(d, level, out); err != nil {
+	if err := r.rollRepeats(d, out); err != nil {
 		return nil, err
 	}
-	for range out.Rounds {
-		for range out.Instances {
-			r, err := s.roll(dice, level)
+	for round := 1; round <= out.Rounds; round++ {
+		for instance := 1; instance <= out.Instances; instance++ {
+			roll, err := r.roll(dice, RollPrompt{Kind: "damage", Round: round, Instance: instance})
 			if err != nil {
 				return nil, err
 			}
-			out.Rolls = append(out.Rolls, r)
-			out.Total += r.Total
+			out.Rolls = append(out.Rolls, roll)
+			out.Total += roll.Total
 		}
 	}
 	return out, nil
@@ -63,8 +48,8 @@ func (s *service) rollDamage(e spelleffectsvc.Entry, d *spelleffectsvc.Damage, l
 // step DamageSteps.At serves at the level, once, in order, each roll keeping
 // its step number; a step without damage rolls nothing (total 0). The steps
 // are the rounds or the instances.
-func (s *service) rollDamageSteps(d *spelleffectsvc.Damage, level int) (*DamageResult, error) {
-	steps, err := d.Steps.At(level)
+func (r effectRoller) rollDamageSteps(d *spelleffectsvc.Damage) (*DamageResult, error) {
+	steps, err := d.Steps.At(r.level)
 	if err != nil {
 		return nil, err
 	}
@@ -76,33 +61,33 @@ func (s *service) rollDamageSteps(d *spelleffectsvc.Damage, level int) (*DamageR
 	}
 	for _, st := range steps {
 		f := d.Steps.FormulaOf(st.Step)
-		r := Roll{Formula: f.String(), Step: st.Step}
-		total, err := f.EvalStep(level, st.Step, func(sides int) int {
-			v := s.Dice.RollDie(sides)
-			r.Dice = append(r.Dice, DieRoll{Sides: sides, Value: v})
-			return v
-		})
-		if err != nil {
-			return nil, fmt.Errorf("roll %s at level %d step %d: %w", f, level, st.Step, err)
+		prompt := RollPrompt{Kind: "damage", Step: st.Step}
+		if d.Steps.Per == spelleffectsvc.StepPerRound {
+			prompt.Round = st.Step
+		} else {
+			prompt.Instance = st.Step
 		}
-		r.Total = total
-		out.Rolls = append(out.Rolls, r)
-		out.Total += total
+		roll, err := r.roll(f, prompt)
+		if err != nil {
+			return nil, err
+		}
+		out.Rolls = append(out.Rolls, roll)
+		out.Total += roll.Total
 	}
 	return out, nil
 }
 
 // rollRepeats rolls the number of instances and of rounds into out.
-func (s *service) rollRepeats(d *spelleffectsvc.Damage, level int, out *DamageResult) error {
+func (r effectRoller) rollRepeats(d *spelleffectsvc.Damage, out *DamageResult) error {
 	if d.Instances != nil {
-		n, err := s.roll(d.Instances, level)
+		n, err := r.roll(d.Instances, RollPrompt{Kind: "instances"})
 		if err != nil {
 			return err
 		}
 		out.Instances = spelleffectsvc.InstanceCount(n.Total)
 	}
 	if d.Rounds != nil {
-		n, err := s.roll(d.Rounds, level)
+		n, err := r.roll(d.Rounds, RollPrompt{Kind: "damageRounds"})
 		if err != nil {
 			return err
 		}
@@ -114,35 +99,35 @@ func (s *service) rollRepeats(d *spelleffectsvc.Damage, level int, out *DamageRe
 // rollDamageParts rolls a damage made of parts: every instance rolls each
 // part once; the instance roll adds the parts up. TotalOnSave leaves out the
 // parts a save negates.
-func (s *service) rollDamageParts(e spelleffectsvc.Entry, d *spelleffectsvc.Damage, level int) (*DamageResult, error) {
+func (r effectRoller) rollDamageParts(e spelleffectsvc.Entry, d *spelleffectsvc.Damage) (*DamageResult, error) {
 	dice := make([]*formula.Formula, len(d.Parts))
 	out := &DamageResult{Type: d.Type, Instances: 1, Rounds: 1, Parts: make([]DamagePart, len(d.Parts))}
 	formulas := make([]string, len(d.Parts))
 	for i, p := range d.Parts {
-		if dice[i] = p.DiceAt(level); dice[i] == nil {
-			return nil, fmt.Errorf("no damage dice for part %d at caster level %d", i, level)
+		if dice[i] = p.DiceAt(r.level); dice[i] == nil {
+			return nil, fmt.Errorf("no damage dice for part %d at caster level %d", i+1, r.level)
 		}
 		formulas[i] = dice[i].String()
 		out.Parts[i] = DamagePart{Formula: formulas[i], Save: e.PartSave(p)}
 	}
 	out.Dice = strings.Join(formulas, "+")
-	if err := s.rollRepeats(d, level, out); err != nil {
+	if err := r.rollRepeats(d, out); err != nil {
 		return nil, err
 	}
 	onSave := 0
-	for range out.Rounds {
-		for range out.Instances {
+	for round := 1; round <= out.Rounds; round++ {
+		for instance := 1; instance <= out.Instances; instance++ {
 			inst := Roll{Formula: out.Dice}
 			for i, f := range dice {
-				r, err := s.roll(f, level)
+				roll, err := r.roll(f, RollPrompt{Kind: "damage", Round: round, Instance: instance, Part: i + 1})
 				if err != nil {
 					return nil, err
 				}
-				inst.Parts = append(inst.Parts, r)
-				inst.Dice = append(inst.Dice, r.Dice...)
-				inst.Total += r.Total
+				inst.Parts = append(inst.Parts, roll)
+				inst.Dice = append(inst.Dice, roll.Dice...)
+				inst.Total += roll.Total
 				if out.Parts[i].Save != spelleffectsvc.SaveNegates {
-					onSave += r.Total
+					onSave += roll.Total
 				}
 			}
 			out.Rolls = append(out.Rolls, inst)
@@ -162,31 +147,31 @@ var trackedCharges = map[string]bool{"attacks": true, "images": true}
 // 0030 step 2; a multi-class character's, bestGroup).
 // onOther is a buff the character casts on someone else: a by-group gain is
 // not rolled then, since the group is the receiver's.
-func (s *service) rollBuff(e spelleffectsvc.Entry, level int, groups []string, onOther bool) (*AppliedBuff, []Untracked, error) {
+func (r effectRoller) rollBuff(e spelleffectsvc.Entry, groups []string, onOther bool) (*AppliedBuff, []Untracked, error) {
 	// ADR 0004 step 17: the buff carries the spell's catalogue id so the
 	// client names it in the player's language.
 	out := &AppliedBuff{Buff: buffsvc.BuffEffect{Name: e.Name, SpellID: e.ID}}
 	var untracked []Untracked
 
 	if e.Duration.Kind == spelleffectsvc.DurationRounds && e.Duration.Rounds != nil {
-		r, err := s.roll(e.Duration.Rounds, level)
+		roll, err := r.roll(e.Duration.Rounds, RollPrompt{Kind: "duration"})
 		if err != nil {
 			return nil, nil, err
 		}
-		out.Duration = &r
-		out.Buff.Duration = max(r.Total, 0)
+		out.Duration = &roll
+		out.Buff.Duration = max(roll.Total, 0)
 	}
 	if e.Charges != nil {
-		r, err := s.roll(e.Charges.Count, level)
+		roll, err := r.roll(e.Charges.Count, RollPrompt{Kind: "charges", Detail: e.Charges.Unit})
 		if err != nil {
 			return nil, nil, err
 		}
 		if trackedCharges[e.Charges.Unit] {
-			out.Charges = &r
+			out.Charges = &roll
 			out.ChargeUnit = e.Charges.Unit
-			out.Buff.Charges = max(r.Total, 0)
+			out.Buff.Charges = max(roll.Total, 0)
 		} else {
-			untracked = append(untracked, Untracked{Key: "charges_" + e.Charges.Unit, Value: r.Total})
+			untracked = append(untracked, Untracked{Key: "charges_" + e.Charges.Unit, Value: roll.Total})
 		}
 	}
 	if e.Buff == nil {
@@ -195,11 +180,11 @@ func (s *service) rollBuff(e spelleffectsvc.Entry, level int, groups []string, o
 
 	fx := &out.Buff.Effects
 	for _, key := range sortedKeys(e.Buff.Modifiers) {
-		r, err := s.roll(e.Buff.Modifiers[key], level)
+		roll, err := r.roll(e.Buff.Modifiers[key], RollPrompt{Kind: "modifier", Detail: key})
 		if err != nil {
 			return nil, nil, err
 		}
-		v := r.Total
+		v := roll.Total
 		// Conditional bonuses (vs evil, from the front) are not tracked:
 		// the engine has no notion of the condition. A condition limited to
 		// some modifiers (condition_keys) leaves the others applied.
@@ -220,7 +205,7 @@ func (s *service) rollBuff(e spelleffectsvc.Entry, level int, groups []string, o
 		if byGroup && len(groups) == 0 {
 			return nil, nil, fmt.Errorf("spell %q: a by-group gain needs the character's class group", e.ID)
 		}
-		group, err := bestGroup(g, groups, level)
+		group, err := bestGroup(g, groups, r.level)
 		if err != nil {
 			return nil, nil, fmt.Errorf("spell %q: %w", e.ID, err)
 		}
@@ -231,7 +216,7 @@ func (s *service) rollBuff(e spelleffectsvc.Entry, level int, groups []string, o
 		if f == nil {
 			continue
 		}
-		r, err := s.roll(f, level)
+		roll, err := r.roll(f, RollPrompt{Kind: "ability", Detail: ability})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -239,15 +224,15 @@ func (s *service) rollBuff(e spelleffectsvc.Entry, level int, groups []string, o
 		if m, ok := g.MaxByGroup[group]; ok {
 			limit = m
 		}
-		if ability == "str" && r.Total > 0 {
-			out.StrGain = &r
-			fx.StrBonus = ptr(r.Total)
+		if ability == "str" && roll.Total > 0 {
+			out.StrGain = &roll
+			fx.StrBonus = ptr(roll.Total)
 			if limit > 0 {
 				fx.StrMax = ptr(limit)
 			}
 			continue
 		}
-		untracked = append(untracked, Untracked{Key: ability + "_gain", Value: r.Total})
+		untracked = append(untracked, Untracked{Key: ability + "_gain", Value: roll.Total})
 	}
 	// Ability sets are shown, never applied: the only one (Fist of Stone,
 	// STR 18/00) is for the fist alone and must not raise STR for every

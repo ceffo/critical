@@ -197,3 +197,14 @@ func TestUsesLevel(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckTotal_MixedDiceSigns(t *testing.T) {
+	f, err := formula.Parse("1d6-1d4")
+	require.NoError(t, err)
+	total := -3
+	lo, hi, attainable, err := f.CheckTotal(1, 0, &total)
+	require.NoError(t, err)
+	assert.Equal(t, -3, lo)
+	assert.Equal(t, 5, hi)
+	assert.True(t, attainable)
+}

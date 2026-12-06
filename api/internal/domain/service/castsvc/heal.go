@@ -27,11 +27,18 @@ func (s *service) heal(ctx context.Context, characterID int64, r effectReq, entr
 	}
 	h := &HealResult{Full: entry.Heal.Full, OnOther: !onSelf}
 	if d := entry.Heal.Dice; d != nil {
-		roll, err := s.roll(d, r.casterLevel)
+		roll, err := s.effectRoller(r).roll(d, RollPrompt{Kind: "heal"})
 		if err != nil {
 			return nil, fmt.Errorf("%s heal: %w", entry.ID, err)
 		}
 		h.Roll, h.Total = &roll, roll.Total
+		if roll.Entered {
+			sum, err := d.Expand(r.casterLevel)
+			if err != nil {
+				return nil, fmt.Errorf("%s heal modifier: %w", entry.ID, err)
+			}
+			h.Constant = sum.Constant
+		}
 	}
 	if !onSelf {
 		return h, nil

@@ -49,6 +49,20 @@ function resolved(r: FormulaRoll): string {
  * and the total. Wraps, never truncates.
  */
 function RollView({ roll: r }: { roll: FormulaRoll }) {
+  const { t } = useTranslation();
+  if (r.entered) {
+    return (
+      <span
+        className="inline-flex flex-wrap items-center gap-2 text-body"
+        title={r.formula}
+      >
+        <span className="text-muted-foreground">
+          {t("result.cast.enteredRoll")}
+        </span>
+        <span className="font-semibold tabular-nums">{r.total}</span>
+      </span>
+    );
+  }
   const mod = r.total - r.dice.reduce((sum, d) => sum + d.value, 0);
   return (
     <span className="inline-flex flex-wrap items-center gap-2 text-body">
@@ -331,7 +345,12 @@ export function CastResultView({ result: r }: { result: CastResult }) {
                 <>
                   {t("result.cast.damageRoll", {
                     instances: r.damage.instances ?? 1,
-                    dice: rolls[0] ? resolved(rolls[0]) : (r.damage.dice ?? ""),
+                    dice:
+                      rolls[0] &&
+                      !rolls[0].entered &&
+                      !rolls[0].parts?.some((part) => part.entered)
+                        ? resolved(rolls[0])
+                        : (r.damage.dice ?? ""),
                   })}
                   {(r.damage.rounds ?? 1) > 1 && (
                     <>
@@ -402,12 +421,13 @@ export function CastResultView({ result: r }: { result: CastResult }) {
         <div className="flex flex-col gap-2" data-testid="cast-heal">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div className="min-w-0">
-              {r.heal.rolls && r.heal.rolls.length > 0 && (
+              {(r.heal.entered || (r.heal.rolls?.length ?? 0) > 0) && (
                 <RollView
                   roll={{
                     formula: r.heal.dice ?? "",
-                    dice: r.heal.rolls,
+                    dice: r.heal.rolls ?? [],
                     total: r.heal.total,
+                    entered: r.heal.entered,
                   }}
                 />
               )}

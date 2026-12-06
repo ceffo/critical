@@ -502,6 +502,41 @@ async function effectsTimelineStep(page: Page, size: Viewport) {
   }
 }
 
+async function receiveRollsStep(page: Page, size: Viewport) {
+  await openDashboard(page);
+  for (const lang of ["en", "fr"] as const) {
+    await chooseLanguage(page, lang);
+    const popover = page.getByTestId("add-effect-popover");
+    await expect(popover).toHaveCount(0);
+    await page.getByTestId("add-effect").click();
+    await popover
+      .getByRole("tab", {
+        name: lang === "fr" ? "Sort reçu" : "Received spell",
+      })
+      .click();
+    await popover.getByRole("searchbox").fill("Force");
+    await popover.getByRole("spinbutton").fill("9");
+    const enter = popover.getByRole("button", {
+      name:
+        lang === "fr"
+          ? "Saisir les jets pour Force"
+          : "Enter rolls for Strength",
+    });
+    await expect(enter).toBeVisible();
+    await expectNoClippedText(popover, "received spell search");
+    await enter.click();
+    await expect(
+      popover.getByRole("spinbutton", {
+        name: lang === "fr" ? /Gain en Force/i : /Strength gain/,
+      }),
+    ).toBeVisible();
+    await expectOnScreen(page, popover, "received roll input");
+    await expectNoClippedText(popover, "received roll input");
+    await snap(page, `received-roll-${lang}-${size.width}x${size.height}`);
+    await page.keyboard.press("Escape");
+  }
+}
+
 async function settingsPopoverStep(page: Page, size: Viewport) {
   await page.route("**/api/auth/me", async (route) => {
     const res = await route.fetch();
@@ -3338,6 +3373,7 @@ async function viewBannerStep(page: Page, size: Viewport, stack: Stack) {
 
 const DASHBOARD_STEPS: [string, Step][] = [
   ["end effects", endEffectsStep],
+  ["received spell rolls", receiveRollsStep],
   ["shell", shellStep],
   ["item power row", itemPowerRowStep],
   ["text floor", textFloorStep],
@@ -3420,6 +3456,7 @@ async function runWalk(
 // change at a height the 1440x900 window shares with 1280x800 (the card's details, which also read the
 // languages the skills editor step sets): 1280 and 1920 cover them at both ends of the width range.
 const WIDTH_STEPS = new Set([
+  "received spell rolls",
   "shell",
   "skills activity",
   "skills activity, multi-class",

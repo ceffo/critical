@@ -54,6 +54,31 @@ describe("CastResultView", () => {
     );
   });
 
+  it("describes multiple entered damage rolls using the formula instead of the first total", async () => {
+    await renderApp(
+      <CastResultView
+        result={{
+          ...base,
+          action: "received",
+          damage: {
+            total: 7,
+            type: "force",
+            dice: "1d4+1",
+            instances: 2,
+            rolls: [2, 5].map((total) => ({
+              formula: "1d4+1",
+              total,
+              dice: [],
+              entered: true,
+            })),
+          },
+        }}
+      />,
+    );
+    expect(screen.getByTestId("cast-damage")).toHaveTextContent("2 × 1d4+1");
+    expect(screen.getByTestId("cast-damage-total")).toHaveTextContent("7");
+  });
+
   // ADR 0050 step 13: a specialist's own cast of a spell of his school tells the DM the targets'
   // −1 beside the save, worded from the server's figure; none without it.
   it("words the targets' save modifier of a specialist's school spell", async () => {

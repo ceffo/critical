@@ -107,7 +107,7 @@ func (s *service) rollExposure(e spelleffectsvc.Entry, d *spelleffectsvc.Damage,
 		return nil, err
 	}
 	if !stepped {
-		return s.rollDamage(e, d, level)
+		return (effectRoller{dice: s.Dice, level: level}).rollDamage(e, d)
 	}
 	f := d.Steps.FormulaOf(step)
 	r := Roll{Formula: f.String(), Step: step}

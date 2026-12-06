@@ -24,6 +24,7 @@ interface SpellStore {
     spellId: string,
     casterLevel: number,
     mode?: string,
+    rollTotals?: number[],
   ) => Promise<void>;
   /** Add a spell as an effect at the Bard's level (ADR 0004 step 19). */
   addSpellEffect: (spellId: string) => Promise<void>;
@@ -78,8 +79,13 @@ export const useSpellStore = create<SpellStore>((set, get) => ({
     set({ slots: result.slots ?? [] });
     useRollStore.setState({ last: { kind: "cast", result } });
   },
-  receiveSpell: async (spellId, casterLevel, mode) => {
-    const result = await api.receiveSpell(spellId, casterLevel, mode);
+  receiveSpell: async (spellId, casterLevel, mode, rollTotals) => {
+    const result = await api.receiveSpell(
+      spellId,
+      casterLevel,
+      mode,
+      rollTotals,
+    );
     useRollStore.setState({ last: { kind: "cast", result } });
   },
   addSpellEffect: async (spellId) => {

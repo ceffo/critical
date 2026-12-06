@@ -780,6 +780,26 @@
     "receive": "Appliquer",
     "receiveLabel": "Appliquer {{name}}",
     "receiveHint": "Tapez une partie du nom du sort (anglais ou français).",
+    "receivedRoll": {
+      "start": "Saisir",
+      "startLabel": "Saisir les jets pour {{name}}",
+      "continue": "Continuer",
+      "ready": "Jets saisis. Appliquez le sort pour enregistrer son effet.",
+      "none": "Ce sort ne nécessite aucun résultat de jet.",
+      "range": "{{formula}} · total de {{min}} à {{max}}",
+      "instance": "Jet {{n}}",
+      "part": "Partie {{n}}",
+      "kind": {
+        "duration": "Durée en tours",
+        "charges": "Charges",
+        "modifier": "Modificateur ({{detail}})",
+        "ability": "Gain en {{detail}}",
+        "heal": "Soins",
+        "damage": "Dégâts",
+        "instances": "Nombre de jets de dégâts par tour",
+        "damageRounds": "Nombre de tours de dégâts"
+      }
+    },
     "receiveMore": "{{count}} de plus, affinez la recherche",
     "entry": "Classe lanceuse de sorts",
     "inArmour": "Armure de corps portée : cette classe ne lance pas de sorts en armure."
@@ -1464,6 +1484,7 @@
       "notOnYou": "Pas sur vous",
       "rounds": "Tours",
       "charges": "Charges",
+      "enteredRoll": "Total saisi",
       "strGain": "Gain de FOR",
       "units": {
         "attacks": "Couches",
@@ -2633,6 +2654,7 @@
     "forDm": "Pour le MJ : vos PV ne changent pas"
   },
   "apiError": {
+    "invalid_received_rolls": "Les totaux ne correspondent pas aux jets requis pour ce sort. Vérifiez le sort, le niveau du lanceur et les totaux.",
     "read_only": "Ce personnage est en lecture seule : rien ne peut y être modifié.",
     "save_immune": "Ce sort ne vous atteignait pas : il n’y a pas de jet à ajuster.",
     "over_budget": "Budget dépassé : {{spent}} pour {{limit}} disponibles.",

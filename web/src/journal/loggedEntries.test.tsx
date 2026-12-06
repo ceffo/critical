@@ -124,3 +124,38 @@ describe("entries logged before the payload was the answer", () => {
     expect(html).toMatch(/value="3"/); // the round after the logged 2
   });
 });
+
+it.each([
+  {
+    buff: {
+      name: "Strength",
+      applied: true,
+      strGain: 4,
+      strGainRoll: { formula: "1d6", dice: [], entered: true, total: 4 },
+    },
+  },
+  {
+    damage: {
+      total: 4,
+      type: "force",
+      rolls: [{ formula: "1d4+1", dice: [], entered: true, total: 4 }],
+    },
+  },
+  { heal: { dice: "1d8", constant: 0, entered: true, total: 4 } },
+])("shows the entered total on a stored spell result (%o)", async (effect) => {
+  const e = entry("cast", {
+    action: "received",
+    spellId: "test",
+    spell: "Test",
+    casterLevel: 5,
+    ...effect,
+  });
+  const payload = castKind.decode(e) as CastPayload;
+  const html = renderToStaticMarkup(
+    <I18nextProvider i18n={await i18n()}>
+      {castKind.card?.({ payload, entry: e, text: "", interactive: true })}
+    </I18nextProvider>,
+  );
+  expect(html).toContain("Entered total");
+  if ("heal" in effect) expect(castKind.rolled?.(payload)).toBe(true);
+});

@@ -273,8 +273,8 @@ named otherwise.
     17.6 **Not on the bearer.** A heal cast on someone else is rolled and shown for the one it
          landed on, and changes no HP of the caster: his entry's HP delta is 0 and its payload marks
          the heal as on someone else. That character's own side, when the app tracks him, applies
-         it by receiving the spell (17.2), which rolls its own dice at the caster level, as every
-         received spell does (step 8); the caster's roll is not carried over.
+         it by receiving the spell (17.2), either rolling at the caster level or entering the
+         caster's total (step 18).
     17.7 **What the entry and the answer carry.** The cast result and the entry's payload have
          `heal`: the dice (every die as `rolls`, the `constant`, the `total`) or `full`, whether it
          landed on the caster (`onOther` when not), and, on the bearer, the HP around it
@@ -290,6 +290,16 @@ named otherwise.
     `TestCast_Heal_FullAsksTheGap` (17.4), `TestCast_Heal_OnTheCasterThroughTheLedger` (17.5, castsvc) and
     `TestCast_Step17_5_HealThroughTheLedgerAndUndo` (composition, the real recorder and one undo),
     `TestCast_Heal_OnSomeoneElseChangesNoHP` (17.6), `TestCast_Heal_Payload` (castsvc, 17.7).
+
+18. **Enter the caster's rolls for a received spell.** The recipient can roll the spell in the app
+    or supply the total of each dice formula the effect needs, including the formula's modifiers.
+    The same effect resolver determines the prompts and applies the spell at the caster level and
+    mode, using the recipient's class group where applicable. Fixed values follow the spell's
+    formula without a prompt. Buff, damage and heal formulas use the supplied totals without
+    rolling dice. Prompts do not apply effects or write journal entries. Missing, extra and
+    out-of-range totals are refused. Applying records the spell in the usual transaction, with
+    supplied totals distinguished from dice rolled by the app.
+    Tests: `TestReceive_EnteredRollTotals`.
 
 ## Consequences
 

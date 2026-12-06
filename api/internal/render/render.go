@@ -17,6 +17,7 @@ import (
 	"github.com/ceffo/critical/api/internal/domain/service/actionlogsvc"
 	"github.com/ceffo/critical/api/internal/domain/service/authsvc"
 	"github.com/ceffo/critical/api/internal/domain/service/buffsvc"
+	"github.com/ceffo/critical/api/internal/domain/service/castsvc"
 	"github.com/ceffo/critical/api/internal/domain/service/charactersvc"
 	"github.com/ceffo/critical/api/internal/domain/service/classentrysvc"
 	"github.com/ceffo/critical/api/internal/domain/service/combatsvc"
@@ -229,6 +230,7 @@ var mappings = []mapping{
 	{target: classentrysvc.ErrMultiClassNotAllowed, status: http.StatusConflict, code: "multiclass_class_not_allowed"},
 	{target: dicesvc.ErrTooManyFavourites, status: http.StatusConflict, code: "too_many_favourites"},
 	{target: spelleffectsvc.ErrUnknownMode, status: http.StatusBadRequest, code: "unknown_spell_mode"},
+	{target: castsvc.ErrReceivedRolls, status: http.StatusBadRequest, code: "invalid_received_rolls"},
 	{target: spelleffectsvc.ErrNoExposure, status: http.StatusBadRequest, code: "no_exposure"},
 	{target: spelleffectsvc.ErrNotAnEffect, status: http.StatusBadRequest, code: "spell_not_an_effect"},
 	{target: spelleffectsvc.ErrEndCauseRequired, status: http.StatusBadRequest, code: "end_cause_required"},

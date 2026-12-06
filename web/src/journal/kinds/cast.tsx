@@ -142,6 +142,7 @@ export function castDetails(
 export interface CastInstanceView {
   dice: DieChipView[];
   total: number;
+  entered?: boolean;
   parts?: CastPartView[];
   /** The round or instance of a damage made of dice steps; absent without steps. */
   step?: number;
@@ -151,6 +152,7 @@ export interface CastInstanceView {
 export interface CastPartView {
   dice: DieChipView[];
   total: number;
+  entered?: boolean;
   save: string;
 }
 
@@ -165,11 +167,13 @@ export function castInstances(c: CastBreakdown): CastInstanceView[] | null {
   return rolls.map((r) => {
     const view: CastInstanceView = { dice: chips(r.dice), total: r.total };
     if (r.step) view.step = r.step;
+    if (r.entered) view.entered = true;
     if (r.parts && saves && r.parts.length === saves.length) {
       view.parts = r.parts.map((p, i) => ({
         dice: chips(p.dice),
         total: p.total,
         save: saves[i].save,
+        ...(p.entered && { entered: true }),
       }));
     }
     return view;
@@ -211,6 +215,7 @@ export const castKind: KindView<CastPayload, CastResult> = {
     p !== null &&
     (p.breakdown.damage !== undefined ||
       p.breakdown.attack !== undefined ||
+      p.breakdown.heal?.entered === true ||
       (p.breakdown.heal?.rolls?.length ?? 0) > 0),
   subtitle: ({ breakdown: c }, w) => w.spellName(c.spellId, c.spell),
   short: ({ breakdown: c }, w, _e, value) => ({
@@ -297,6 +302,14 @@ export function CastEntry({
           {c.buff.strGain ? (
             <> · {t("log.cast.strGain", { gain: c.buff.strGain })}</>
           ) : null}
+          {[c.buff.durationRoll, c.buff.chargesRoll, c.buff.strGainRoll]
+            .filter((roll) => roll?.entered)
+            .map((roll, i) => (
+              <span key={i}>
+                {" "}
+                · {t("result.cast.enteredRoll")} {roll?.total}
+              </span>
+            ))}
         </p>
       )}
       {c.damage && (
@@ -345,6 +358,9 @@ export function CastEntry({
                               </>
                             ) : (
                               <span className="text-body font-semibold tabular-nums">
+                                {p.entered && (
+                                  <>{t("result.cast.enteredRoll")} </>
+                                )}
                                 {p.total}
                               </span>
                             )}
@@ -358,6 +374,10 @@ export function CastEntry({
                         <span className="text-body font-semibold tabular-nums">
                           Σ {inst.total}
                         </span>
+                      </span>
+                    ) : inst.entered ? (
+                      <span className="text-body tabular-nums">
+                        {t("result.cast.enteredRoll")} {inst.total}
                       </span>
                     ) : inst.step &&
                       inst.dice.length === 0 &&
@@ -450,6 +470,11 @@ function HealBlock({ cast: c }: { cast: CastBreakdown }) {
     <div className="flex flex-col gap-2" data-testid="cast-entry-heal">
       <div className="flex items-end justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {h.entered && (
+            <span className="text-body tabular-nums">
+              {t("result.cast.enteredRoll")} {h.total}
+            </span>
+          )}
           {dice.length > 0 && (
             <>
               <ul className="flex flex-wrap gap-2">

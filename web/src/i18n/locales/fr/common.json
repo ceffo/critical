@@ -2560,7 +2560,6 @@
       "failed": "La description n'a pas pu être lue.",
       "empty": "Aucune description."
     },
-    "thiefTerms": "Base {{base}} + points {{points}}, race {{race}}, Dextérité {{dexterity}}, armure {{armor}} ({{max}} % au plus)",
     "budget": {
       "skill_points_total": "Points de talent : {{points}} au total, {{limit}} au plus à ce niveau",
       "skill_points_per_skill": "{{name}} : {{points}} points, {{limit}} au plus à ce niveau"

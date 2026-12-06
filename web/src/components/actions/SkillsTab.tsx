@@ -9,7 +9,6 @@ import {
 } from "@/components/proficiencies/ProficiencyDialog";
 import { SkillNameButton } from "@/components/skills/SkillDialog";
 import type { RogueSkill } from "@/types/skills";
-import { SkillTerms } from "./SkillBreakdown";
 import { useCharacterStore } from "@/stores/character";
 import { skillName } from "@/journal/words";
 import { formatSigned } from "@/lib/format";
@@ -18,13 +17,10 @@ import { localized } from "@/i18n/localized";
 /**
  * Skills tab of the Act panel (ADR 0014; layout ADR 0027 step 12): the non-weapon proficiencies
  * (d20 at or under the target) and the bard or thief skills (d100 at or under the percentage,
- * computed by the server from the entered points, ADR 0030 steps 17 and 18, with a budget warning,
- * the skill armour the server read from the body armour worn (ADR 0033 step 14: changed by wearing
- * armour in the inventory, never here)), side by side
- * when the panel holds two 15rem columns, stacked otherwise. Each row is one button that rolls the
- * check on the server; a proficiency shows its ability with the modifier as a pill, a bard skill its
- * percentage. The target, the verdict and the DM's adjustment are on the result card, after the
- * roll (ADR 0027 step 8.3, ADR 0014 step 6).
+ * computed by the server, ADR 0030 steps 17 and 18), side by side when the panel holds two 15rem
+ * columns, stacked otherwise. A proficiency shows its ability with the modifier as a pill,
+ * a talent its final percentage. The target, verdict and DM's adjustment are on the result card
+ * after the roll (ADR 0027 step 8.3, ADR 0014 step 6).
  */
 export function SkillsTab() {
   const { t, i18n } = useTranslation();
@@ -49,7 +45,6 @@ export function SkillsTab() {
     list: {
       id: string;
       value: ReactNode;
-      terms?: ReactNode;
       unusable?: boolean;
       /** The worn body armour blocks the skill (ADR 0042 step 16.3). */
       blocked?: boolean;
@@ -59,129 +54,125 @@ export function SkillsTab() {
        * roll (ADR 0037 step 19.6). */
       rogue?: RogueSkill;
     }[],
-    after?: ReactNode,
   ) => {
     const label = heading;
     const key = skillSet ?? "proficiency";
     const id = `skills-${key}`;
     return (
-      <section aria-labelledby={id} className="flex min-w-0 flex-col gap-2">
+      <section
+        key={key}
+        aria-labelledby={id}
+        className="flex min-w-0 flex-col gap-2"
+        data-testid={skillSet ? `skill-set-${skillSet}` : undefined}
+      >
         <h3 className="group-heading section-label flex items-center gap-2 px-2.5">
           <span id={id} className="min-w-0 flex-1">
             {label}
           </span>
         </h3>
         <ul aria-label={label} className="flex flex-col gap-1">
-          {list.map(
-            ({ id: skill, value, terms, unusable, blocked, facts, rogue }) => {
-              const name = skillName(t, skill);
-              // ADR 0030 step 17 (PHB p.39): a thieving skill under 1% waits for points.
-              const label = blocked
-                ? t("skills.blocked", { name })
-                : unusable
-                  ? t("skills.unusable", { name })
-                  : t("skills.rollLabel", { name });
-              if (facts)
-                return (
-                  <li key={skill}>
-                    {/* Two targets in one raised stripe: the name opens the description, the ability
-                      and target part rolls the check. */}
-                    <div
-                      className="flex min-h-7 w-full items-stretch gap-1 rounded-md bg-raised text-body"
-                      data-testid={`skill-row-${skill}`}
-                    >
-                      <ProficiencyNameButton
-                        facts={facts}
-                        className="min-w-0 flex-1 rounded-md px-2.5 py-0.5 text-left transition-colors hover:bg-raised-hover"
-                      />
-                      <button
-                        type="button"
-                        className="flex items-center rounded-md px-2.5 py-0.5 transition-colors hover:bg-raised-hover disabled:text-ink-muted"
-                        disabled={rolling || unusable}
-                        aria-label={label}
-                        title={label}
-                        data-testid={`skill-${skill}`}
-                        onClick={() => void rollIn(skill, skillSet)}
-                      >
-                        {value}
-                      </button>
-                    </div>
-                  </li>
-                );
-              if (rogue && skillSet)
-                return (
-                  <li key={skill}>
-                    {/* Two targets in one raised stripe, as a proficiency's: the name opens the set's
-                      description, the percentage part rolls the check. The terms and the armour tag
-                      stay under the name. */}
-                    <div
-                      className="flex min-h-7 w-full items-stretch gap-1 rounded-md bg-raised text-body"
-                      data-testid={`skill-row-${skillSet}-${skill}`}
-                    >
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <SkillNameButton
-                          set={skillSet}
-                          skill={rogue}
-                          className="min-w-0 rounded-md px-2.5 py-0.5 text-left transition-colors hover:bg-raised-hover"
-                        />
-                        <span className="flex min-w-0 flex-col px-2.5 pb-0.5">
-                          {terms}
-                          {blocked && (
-                            <span
-                              className="text-label text-warning"
-                              data-testid={`skill-blocked-${skill}`}
-                            >
-                              {t("skills.blockedTag")}
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="flex items-center rounded-md px-2.5 py-0.5 transition-colors hover:bg-raised-hover disabled:text-ink-muted"
-                        disabled={rolling || unusable}
-                        aria-label={label}
-                        title={label}
-                        data-testid={`skill-${skill}`}
-                        onClick={() => void rollIn(skill, skillSet)}
-                      >
-                        {value}
-                      </button>
-                    </div>
-                  </li>
-                );
+          {list.map(({ id: skill, value, unusable, blocked, facts, rogue }) => {
+            const name = skillName(t, skill);
+            // ADR 0030 step 17 (PHB p.39): a thieving skill under 1% waits for points.
+            const label = blocked
+              ? t("skills.blocked", { name })
+              : unusable
+                ? t("skills.unusable", { name })
+                : t("skills.rollLabel", { name });
+            if (facts)
               return (
                 <li key={skill}>
-                  {/* The shared clickable row (the saves' rows): a raised stripe, hover and focus. */}
-                  <button
-                    type="button"
-                    className="grid min-h-7 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md bg-raised px-2.5 py-0.5 text-left text-body transition-colors hover:bg-raised-hover disabled:text-ink-muted"
-                    disabled={rolling || unusable}
-                    aria-label={label}
-                    title={label}
-                    data-testid={`skill-${skill}`}
-                    onClick={() => void rollIn(skill, skillSet)}
+                  {/* Two targets in one raised stripe: the name opens the description, the ability
+                      and target part rolls the check. */}
+                  <div
+                    className="flex min-h-7 w-full items-stretch gap-1 rounded-md bg-raised text-body"
+                    data-testid={`skill-row-${skill}`}
                   >
-                    <span className="flex min-w-0 flex-col">
-                      <span className="break-words">{name}</span>
-                      {terms}
+                    <ProficiencyNameButton
+                      facts={facts}
+                      className="min-w-0 flex-1 rounded-md px-2.5 py-0.5 text-left transition-colors hover:bg-raised-hover"
+                    />
+                    <button
+                      type="button"
+                      className="flex items-center rounded-md px-2.5 py-0.5 transition-colors hover:bg-raised-hover disabled:text-ink-muted"
+                      disabled={rolling || unusable}
+                      aria-label={label}
+                      title={label}
+                      data-testid={`skill-${skill}`}
+                      onClick={() => void rollIn(skill, skillSet)}
+                    >
+                      {value}
+                    </button>
+                  </div>
+                </li>
+              );
+            if (rogue && skillSet)
+              return (
+                <li key={skill}>
+                  {/* Two targets in one raised stripe, as a proficiency's: the name opens the set's
+                      description, the percentage part rolls the check. */}
+                  <div
+                    className="flex min-h-7 w-full items-stretch gap-1 rounded-md bg-raised text-body"
+                    data-testid={`skill-row-${skillSet}-${skill}`}
+                  >
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <SkillNameButton
+                        set={skillSet}
+                        skill={rogue}
+                        className="min-w-0 flex-1 rounded-md px-2.5 py-0.5 text-left transition-colors hover:bg-raised-hover"
+                      />
                       {blocked && (
                         <span
-                          className="text-label text-warning"
+                          className="px-2.5 pb-0.5 text-label text-warning"
                           data-testid={`skill-blocked-${skill}`}
                         >
                           {t("skills.blockedTag")}
                         </span>
                       )}
-                    </span>
-                    {value}
-                  </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="flex items-center rounded-md px-2.5 py-0.5 transition-colors hover:bg-raised-hover disabled:text-ink-muted"
+                      disabled={rolling || unusable}
+                      aria-label={label}
+                      title={label}
+                      data-testid={`skill-${skill}`}
+                      onClick={() => void rollIn(skill, skillSet)}
+                    >
+                      {value}
+                    </button>
+                  </div>
                 </li>
               );
-            },
-          )}
+            return (
+              <li key={skill}>
+                {/* The shared clickable row (the saves' rows): a raised stripe, hover and focus. */}
+                <button
+                  type="button"
+                  className="grid min-h-7 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md bg-raised px-2.5 py-0.5 text-left text-body transition-colors hover:bg-raised-hover disabled:text-ink-muted"
+                  disabled={rolling || unusable}
+                  aria-label={label}
+                  title={label}
+                  data-testid={`skill-${skill}`}
+                  onClick={() => void rollIn(skill, skillSet)}
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span className="break-words">{name}</span>
+                    {blocked && (
+                      <span
+                        className="text-label text-warning"
+                        data-testid={`skill-blocked-${skill}`}
+                      >
+                        {t("skills.blockedTag")}
+                      </span>
+                    )}
+                  </span>
+                  {value}
+                </button>
+              </li>
+            );
+          })}
         </ul>
-        {after}
       </section>
     );
   };
@@ -228,60 +219,26 @@ export function SkillsTab() {
           };
         }),
       )}
-      {skills.skillSets.map((skillSet) => {
-        return (
-          <div
-            key={skillSet.set}
-            className="flex min-w-0 flex-col gap-2"
-            data-testid={`skill-set-${skillSet.set}`}
-          >
-            {rows(
-              localized(i18n.language, skillSet.name) || skillSet.set,
-              skillSet.set,
-              // ADR 0030 steps 17 and 18: the server's percentage; its terms in the tooltip. The
-              // server says which skill cannot be rolled yet.
-              skillSet.skills.map((s) => ({
-                id: s.id,
-                rogue: s,
-                unusable: !s.usable,
-                blocked: s.blocked,
-                terms: (
-                  <SkillTerms skill={s} cap={skillSet.budget?.perSkillCap} />
-                ),
-                value: (
-                  <span
-                    className="text-right font-semibold whitespace-nowrap tabular-nums"
-                    title={t("skills.thiefTerms", {
-                      base: s.base,
-                      points: s.points,
-                      race: formatSigned(s.race),
-                      dexterity: formatSigned(s.dexterity),
-                      armor: formatSigned(s.armor),
-                      max: s.maxPercent,
-                    })}
-                    data-testid={`${skillSet.set}-percent-${s.id}`}
-                  >
-                    {t("skills.percent", { value: s.percent })}
-                  </span>
-                ),
-              })),
-            )}
-            {skillSet.skillArmor && (
-              <p
-                className="px-2.5 text-body break-words text-muted-foreground"
-                title={t("skills.armorHint")}
-                data-testid="skill-armor"
+      {skills.skillSets.map((skillSet) =>
+        rows(
+          localized(i18n.language, skillSet.name) || skillSet.set,
+          skillSet.set,
+          skillSet.skills.map((s) => ({
+            id: s.id,
+            rogue: s,
+            unusable: !s.usable,
+            blocked: s.blocked,
+            value: (
+              <span
+                className="text-right font-semibold whitespace-nowrap tabular-nums"
+                data-testid={`${skillSet.set}-percent-${s.id}`}
               >
-                {t("skills.armor", {
-                  armor: t(`characters.armors.${skillSet.skillArmor}`, {
-                    defaultValue: skillSet.skillArmor,
-                  }),
-                })}
-              </p>
-            )}
-          </div>
-        );
-      })}
+                {t("skills.percent", { value: s.percent })}
+              </span>
+            ),
+          })),
+        ),
+      )}
     </div>
   );
 }

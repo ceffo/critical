@@ -113,7 +113,7 @@ describe("SkillsTab class skills section", () => {
     });
     expect(html).toContain("Thief skills");
     expect(html).not.toContain("Bard skills");
-    expect(html).toContain("skill-armor");
+    expect(html).not.toContain("Skill armour");
   });
 });
 
@@ -179,9 +179,8 @@ describe("SkillsTab with two skill sets", () => {
   });
 });
 
-// ADR 0030 steps 17 and 18: each skill's terms are always text.
-describe("SkillsTab budget and terms", () => {
-  it("writes each skill's terms, and says when the cap or the floor applied", async () => {
+describe("SkillsTab talent percentages", () => {
+  it("shows the final percentages supplied by the server", async () => {
     const html = await render({
       ...base,
       skillSets: [
@@ -192,20 +191,12 @@ describe("SkillsTab budget and terms", () => {
         ]),
       ],
     });
-    // One column per term, as a label over its figure; the total is the roll button's.
-    const terms = /data-testid="skill-terms-hide_in_shadows">(.*?)<\/dl>/.exec(
-      html,
-    )?.[1];
-    expect(terms).toBeDefined();
-    expect(
-      [...(terms ?? "").matchAll(/<dt[^>]*>([^<]*)<\/dt>/g)].map((m) => m[1]),
-    ).toEqual(["Base", "Points", "Race", "Dexterity", "Armour"]);
-    expect(
-      [...(terms ?? "").matchAll(/<dd[^>]*>([^<]*)<\/dd>/g)].map((m) => m[1]),
-    ).toEqual(["10", "5", "+5", "−5", "0"]);
-    expect(html).toMatch(/skill-limit-climb_walls">capped at 95%/);
-    expect(html).toMatch(/skill-limit-read_languages">floored at 0%/);
-    expect(html).not.toContain('data-testid="skill-limit-hide_in_shadows"');
+    expect(html).toContain('data-testid="thief-percent-hide_in_shadows">15%');
+    expect(html).toContain('data-testid="thief-percent-climb_walls">95%');
+    expect(html).toContain('data-testid="thief-percent-read_languages">0%');
+    expect(html).not.toContain("Base 10 + points 5");
+    expect(html).not.toContain("capped at");
+    expect(html).not.toContain("floored at");
   });
 });
 
@@ -270,9 +261,9 @@ describe("SkillRow_Step19_6_NameOpensThePopupPercentageRolls", () => {
       expect(roll).toContain("15%");
       expect(roll).toContain('aria-label="Roll Hide in Shadows"');
       expect(roll).not.toContain("skill-name");
-      // No button inside the other, and the terms stay on the row, outside both.
+      // The name and percentage are separate controls in the same row.
       expect(row?.match(/<button/g)).toHaveLength(2);
-      expect(row).toContain('data-testid="skill-terms-hide_in_shadows"');
+      expect(row).not.toContain("<dl");
     }
   });
 });

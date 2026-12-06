@@ -909,8 +909,15 @@ async function frenchLongNamesStep(page: Page, size: Viewport, stack: Stack) {
     const skills = actions.getByRole("tabpanel");
     await expect(skills).toHaveAttribute("id", "panel-skills");
     await expect(skills.getByTestId("skill-modifier").first()).toBeVisible();
+    const talents = skills.getByRole("region", { name: "Talents de barde" });
+    await expect(talents.getByRole("listitem").first()).toHaveText(
+      /^Escalade\s*\d+\u00a0%$/,
+    );
+    await expect(talents).not.toContainText("Armure des talents");
     await expectNoClippedText(actions, `skills tab, ${where}`);
     await expectWholeWords(actions, `skills tab, ${where}`);
+    if (SHOTS.has(`${vp.width}x${vp.height}`) || vp.width >= 1920)
+      await snap(page, `act-skills-fr-${vp.width}x${vp.height}`);
     // A level 15 bard's budget (20 + 15 × 14 = 230) and its editor wrap uncut in French.
     await openSpend(page, "skillPoints");
     const pointsEditor = page.getByTestId("thief-points-editor");
@@ -5905,12 +5912,7 @@ async function thiefStep(page: Page, size: Viewport) {
     await page.setViewportSize(vp);
     const where = `${vp.width}x${vp.height}`;
     await expectNoClippedText(skills, `thieving skills, fr, ${where}`);
-    // The skill armour line (its longest column name) sits uncut in the block.
-    const armour = page.getByTestId("skill-armor");
-    await expect(armour).toHaveText(
-      "Armure des talents : Matelassée ou cuir clouté",
-    );
-    await expectNoClippedText(armour, `thief skill armour, fr, ${where}`);
+    await expect(skills).not.toContainText("Armure des talents");
     await snap(page, `thief-skills-fr-${where}`);
   }
 

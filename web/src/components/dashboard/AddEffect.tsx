@@ -10,6 +10,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { NO_QUERY, searchSpells } from "@/api/spells_db";
+import { previewReceivedSpell } from "@/api/spells";
 import { localized } from "@/i18n/localized";
 import { classLabel } from "@/lib/lookupLabels";
 import { modeText } from "@/lib/spellMode";
@@ -17,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { useBuffsStore } from "@/stores/buffs";
 import { useSpellStore } from "@/stores/spells";
 import { useTableStore } from "@/stores/table";
-import type { Spell } from "@/types/spells";
+import type { ReceivedRoll, Spell } from "@/types/spells";
 import { AddBuffForm } from "./BuffForms";
 import { fieldClass } from "./fieldStyles";
 
@@ -87,6 +88,12 @@ export function AddEffect() {
   );
 }
 
+type ReceivedSpellSelection = {
+  spell: Spell;
+  casterLevel: number;
+  mode?: string;
+};
+
 /** A spell cast on the Bard: find it by name (en/fr), enter the caster's level, apply it. No slot is used. */
 function ReceiveSpell({ onDone }: { onDone: () => void }) {
   const { t, i18n } = useTranslation();
@@ -99,6 +106,14 @@ function ReceiveSpell({ onDone }: { onDone: () => void }) {
   const [more, setMore] = useState(0);
   /** Spells with cast-time modes: the mode the caster picked, per spell id (none: the first). */
   const [modes, setModes] = useState<Record<string, string>>({});
+  const [manual, setManual] = useState<
+    | (ReceivedSpellSelection & {
+        totals: number[];
+        nextRoll: ReceivedRoll | null;
+      })
+    | null
+  >(null);
+  const [total, setTotal] = useState("");
 
   const casterLevel = Number(level);
   const levelOk =
@@ -129,8 +144,125 @@ function ReceiveSpell({ onDone }: { onDone: () => void }) {
 
   const searching = query.trim().length >= 2;
 
-  async function apply(id: string) {
-    if (await run(() => receiveSpell(id, casterLevel, modes[id]))) onDone();
+  async function apply(selection: ReceivedSpellSelection, totals?: number[]) {
+    const { spell, casterLevel, mode } = selection;
+    if (await run(() => receiveSpell(spell.id, casterLevel, mode, totals))) {
+      onDone();
+    }
+  }
+
+  async function promptForRoll(
+    selection: ReceivedSpellSelection,
+    totals: number[],
+  ) {
+    const { spell, casterLevel, mode } = selection;
+    await run(async () => {
+      const { nextRoll } = await previewReceivedSpell(
+        spell.id,
+        casterLevel,
+        mode,
+        totals,
+      );
+      setManual({ ...selection, totals, nextRoll });
+      setTotal("");
+    });
+  }
+
+  if (manual) {
+    const { spell, casterLevel, totals, nextRoll } = manual;
+    const name = localized(i18n.language, spell.name);
+    const value = Number(total);
+    const valid =
+      nextRoll &&
+      total !== "" &&
+      Number.isInteger(value) &&
+      value >= nextRoll.min &&
+      value <= nextRoll.max;
+    return (
+      <section aria-label={t("spellSlots.receiveTitle")}>
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (busy) return;
+            if (!nextRoll) void apply(manual, totals);
+            else if (valid) void promptForRoll(manual, [...totals, value]);
+          }}
+        >
+          <p className="text-body font-medium">
+            {t("result.cast.receivedHeading", { name, casterLevel })}
+          </p>
+          {nextRoll ? (
+            <label className="flex min-w-0 flex-col gap-1">
+              <span className="text-label text-muted-foreground">
+                {t(`spellSlots.receivedRoll.kind.${nextRoll.kind}`, {
+                  detail:
+                    nextRoll.kind === "ability"
+                      ? t(`abilityCheck.names.${nextRoll.detail}`)
+                      : nextRoll.detail,
+                })}
+                {nextRoll.round &&
+                  ` · ${t("result.cast.round", { n: nextRoll.round })}`}
+                {nextRoll.instance &&
+                  ` · ${t("spellSlots.receivedRoll.instance", { n: nextRoll.instance })}`}
+                {nextRoll.part &&
+                  ` · ${t("spellSlots.receivedRoll.part", { n: nextRoll.part })}`}
+              </span>
+              <input
+                key={totals.length}
+                className={`${fieldClass} tabular-nums`}
+                type="number"
+                min={nextRoll.min}
+                max={nextRoll.max}
+                value={total}
+                onChange={(e) => setTotal(e.target.value)}
+                autoFocus
+              />
+              <span className="break-all text-label text-muted-foreground">
+                {t("spellSlots.receivedRoll.range", {
+                  formula: nextRoll.formula,
+                  min: nextRoll.min,
+                  max: nextRoll.max,
+                })}
+              </span>
+            </label>
+          ) : (
+            <p className="text-body text-muted-foreground">
+              {t(
+                totals.length
+                  ? "spellSlots.receivedRoll.ready"
+                  : "spellSlots.receivedRoll.none",
+              )}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setManual(null)}
+            >
+              {t("spellSlots.cancel")}
+            </Button>
+            <Button
+              type="submit"
+              size="xs"
+              disabled={busy || (nextRoll !== null && !valid)}
+              aria-label={
+                nextRoll ? undefined : t("spellSlots.receiveLabel", { name })
+              }
+            >
+              {t(
+                nextRoll
+                  ? "spellSlots.receivedRoll.continue"
+                  : "spellSlots.receive",
+              )}
+            </Button>
+          </div>
+        </form>
+      </section>
+    );
   }
 
   return (
@@ -181,9 +313,9 @@ function ReceiveSpell({ onDone }: { onDone: () => void }) {
             return (
               <li
                 key={c.id}
-                className="flex items-center justify-between gap-2 rounded px-2 py-1 hover:bg-raised-hover"
+                className="flex flex-wrap items-center justify-between gap-2 rounded px-2 py-1 hover:bg-raised-hover"
               >
-                <span className="min-w-0 break-words text-body">
+                <span className="min-w-0 flex-1 basis-32 break-words text-body">
                   {name}
                   <span className="text-muted-foreground tabular-nums">
                     {" "}
@@ -192,7 +324,7 @@ function ReceiveSpell({ onDone }: { onDone: () => void }) {
                 </span>
                 {c.modes && c.modes.length > 0 && (
                   <select
-                    className={cn(fieldClass, "w-auto px-1")}
+                    className={cn(fieldClass, "w-auto max-w-full px-1")}
                     aria-label={t("spellSlots.modeChoiceFor", { name })}
                     data-testid="receive-mode"
                     value={modes[c.id] ?? c.modes[0].key}
@@ -207,14 +339,35 @@ function ReceiveSpell({ onDone }: { onDone: () => void }) {
                     ))}
                   </select>
                 )}
-                <Button
-                  size="xs"
-                  disabled={busy || !levelOk}
-                  aria-label={t("spellSlots.receiveLabel", { name })}
-                  onClick={() => void apply(c.id)}
-                >
-                  {t("spellSlots.receive")}
-                </Button>
+                <div className="ml-auto flex max-w-full flex-wrap justify-end gap-1">
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={busy || !levelOk}
+                    aria-label={t("spellSlots.receivedRoll.startLabel", {
+                      name,
+                    })}
+                    title={t("spellSlots.receivedRoll.startLabel", { name })}
+                    onClick={() =>
+                      void promptForRoll(
+                        { spell: c, casterLevel, mode: modes[c.id] },
+                        [],
+                      )
+                    }
+                  >
+                    {t("spellSlots.receivedRoll.start")}
+                  </Button>
+                  <Button
+                    size="xs"
+                    disabled={busy || !levelOk}
+                    aria-label={t("spellSlots.receiveLabel", { name })}
+                    onClick={() =>
+                      void apply({ spell: c, casterLevel, mode: modes[c.id] })
+                    }
+                  >
+                    {t("spellSlots.receive")}
+                  </Button>
+                </div>
               </li>
             );
           })}

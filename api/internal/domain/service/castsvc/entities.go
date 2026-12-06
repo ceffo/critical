@@ -40,6 +40,11 @@ type ReceiveRequest struct {
 	CasterLevel int
 	// Mode is the cast-time mode the caster picked (empty: the first).
 	Mode string
+	// RollTotals is nil to roll in the app. A non-nil list supplies the totals
+	// of the effect's dice formulas, in the order requested by Preview.
+	RollTotals []int
+	// Preview asks for the next needed total without applying the spell.
+	Preview bool
 }
 
 // AddEffectRequest is a spell the player adds as an effect on the Bard from
@@ -96,6 +101,7 @@ type Roll struct {
 	Formula string
 	Dice    []DieRoll
 	Total   int
+	Entered bool
 	// Parts are the rolls of a damage instance's parts, in the order of
 	// DamageResult.Parts; the instance's Dice and Total add them up (nil: the
 	// damage has no parts).
@@ -177,6 +183,8 @@ type CastResult struct {
 	Name        string
 	Level       int
 	CasterLevel int
+	// NextRoll is used only by a received spell preview.
+	NextRoll *RollPrompt
 	// SlotIndex is the slot spent (cast only).
 	SlotIndex *int
 	// Mode is the key of the cast-time mode the spell was cast in (empty:
@@ -238,7 +246,9 @@ type CastResult struct {
 type HealResult struct {
 	// Roll is the dice rolled (nil: Full).
 	Roll *Roll
-	Full bool
+	// Constant is the fixed modifier of an entered heal roll.
+	Constant int
+	Full     bool
 	// Total is what the heal is worth: the roll's total, or for Full on the
 	// bearer the gap to max HP (0 on someone else, whose HP the app does not
 	// know).

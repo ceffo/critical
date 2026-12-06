@@ -3,6 +3,7 @@ import type {
   ExposureRequest,
   ExposureResult,
   PreparationInfo,
+  ReceivedRoll,
   SpellSlot,
 } from "../types/spells";
 import type { LearnResult, SpellAdded } from "../types/character";
@@ -41,11 +42,29 @@ export function receiveSpell(
   spellId: string,
   casterLevel: number,
   mode?: string,
+  rollTotals?: number[],
 ): Promise<CastResult> {
   return post<CastResult>("/api/spells/receive", {
     spellId,
     casterLevel,
     mode,
+    rollTotals,
+  });
+}
+
+/** Find the next total needed to apply a received spell, without changing the character. */
+export function previewReceivedSpell(
+  spellId: string,
+  casterLevel: number,
+  mode: string | undefined,
+  rollTotals: number[],
+): Promise<{ nextRoll: ReceivedRoll | null }> {
+  return post("/api/spells/receive", {
+    spellId,
+    casterLevel,
+    mode,
+    rollTotals,
+    preview: true,
   });
 }
 

@@ -780,6 +780,26 @@
     "receive": "Apply",
     "receiveLabel": "Apply {{name}}",
     "receiveHint": "Type part of a spell name (English or French).",
+    "receivedRoll": {
+      "start": "Enter",
+      "startLabel": "Enter rolls for {{name}}",
+      "continue": "Continue",
+      "ready": "Roll totals entered. Apply the spell to record its effect.",
+      "none": "This spell requires no roll totals.",
+      "range": "{{formula}} · total from {{min}} to {{max}}",
+      "instance": "Roll {{n}}",
+      "part": "Part {{n}}",
+      "kind": {
+        "duration": "Duration in rounds",
+        "charges": "Charges",
+        "modifier": "Modifier ({{detail}})",
+        "ability": "{{detail}} gain",
+        "heal": "Healing",
+        "damage": "Damage",
+        "instances": "Number of damage rolls per round",
+        "damageRounds": "Number of damage rounds"
+      }
+    },
     "receiveMore": "{{count}} more, refine your search",
     "entry": "Spellcasting class",
     "inArmour": "Body armour worn: this class does not cast in armour."
@@ -1464,6 +1484,7 @@
       "notOnYou": "Not on you",
       "rounds": "Rounds",
       "charges": "Charges",
+      "enteredRoll": "Entered total",
       "strGain": "STR gain",
       "units": {
         "attacks": "Layers",
@@ -2633,6 +2654,7 @@
     "forDm": "For the DM: your HP is unchanged"
   },
   "apiError": {
+    "invalid_received_rolls": "The totals do not match the rolls required for this spell. Check the spell, caster level and totals.",
     "read_only": "This character is read-only: nothing can be changed in it.",
     "save_immune": "You were immune to that spell: there is no roll to adjust.",
     "over_budget": "Over budget: {{spent}} for {{limit}} available.",

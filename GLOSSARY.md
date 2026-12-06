@@ -455,6 +455,9 @@ The one combination of buffs and item powers that feeds every roll. [ADR 0004](d
 
 **Received spell** (fr: sort reçu):
 A spell someone else cast on the character. [ADR 0004](docs/adr/0004-buffs.md) step 19. _Avoid_: sort lancé sur moi.
+The recipient can enter the caster's roll totals. A **roll prompt** names the effect and formula
+whose total the spell needs. [ADR 0008](docs/adr/0008-spell-slots-and-long-rest.md) step 18.
+_Code_: RollPrompt
 
 **Spell effect data**:
 What a spell does mechanically, read from `seeds/spell_effects.json`. [ADR 0008](docs/adr/0008-spell-slots-and-long-rest.md) step 8.

@@ -241,6 +241,9 @@ A roll answers with a **breakdown**; the terms below are its parts and the data 
   a **free spell** is a level's grant to the **spellbook**. The preparation limit of a **spell
   slot** and the learning limits of the spellbook are different rules that happen to share the
   word "limit".
+- **Received spell**: the recipient chooses between rolling in the app and supplying the caster's
+  totals. A **roll prompt** identifies a dice formula in the effect at the chosen caster level and
+  mode. Entered totals use the same resolution and recording path as in-app rolls.
 - **Language**: a character's languages are catalogue codes, the race's native one first, each
   other costing a non-weapon slot (**proficiency slot**); a **proficiency crossover** is a
   Table 38 row of the groups a class learns at the table's cost.

@@ -334,10 +334,30 @@ export interface FormulaRoll {
   formula: string;
   dice: { sides: number; value: number }[];
   total: number;
+  entered?: boolean;
   /** A damage instance's part rolls, in the order of CastDamage.parts; absent when it has none. */
   parts?: FormulaRoll[];
   /** The round or instance (1-based) of a damage made of dice steps; absent without steps. */
   step?: number;
+}
+
+export interface ReceivedRoll {
+  kind:
+    | "duration"
+    | "charges"
+    | "modifier"
+    | "ability"
+    | "heal"
+    | "damage"
+    | "instances"
+    | "damageRounds";
+  detail?: string;
+  round?: number;
+  instance?: number;
+  part?: number;
+  formula: string;
+  min: number;
+  max: number;
 }
 
 /**
@@ -397,6 +417,7 @@ export interface CastHeal {
   rolls?: { sides: number; value: number }[];
   constant: number;
   total: number;
+  entered?: boolean;
   full?: boolean;
   onOther?: boolean;
   hpBefore?: number;

@@ -85,7 +85,7 @@ test("casting Stoneskin shows the result card, adds the buff; undoing gives the 
   await snap(page, "stoneskin-undone");
 });
 
-test("Strength cast on me by a party wizard, found by its French name; a saved effect joins it", async ({
+test("Strength received with the caster's roll, found by its French name; a saved effect joins it", async ({
   page,
 }) => {
   await openDashboard(page);
@@ -93,19 +93,26 @@ test("Strength cast on me by a party wizard, found by its French name; a saved e
   const picker = await receivePicker(page);
   await picker.getByLabel("Search for a received spell").fill("Force");
   await picker.getByLabel("Caster level").fill("9");
+  await picker
+    .getByRole("button", { name: "Enter rolls for Strength" })
+    .click();
+  await expect(picker.getByRole("button", { name: "Continue" })).toBeDisabled();
+  await picker.getByRole("spinbutton", { name: /Strength gain/ }).fill("4");
+  await picker.getByRole("button", { name: "Continue" }).click();
+  await expect(buffBadge(page, "Strength")).toHaveCount(0);
   await picker.getByRole("button", { name: "Apply Strength" }).click();
 
   const card = resultCard(page).getByTestId("cast-result");
   await expect(card).toContainText("Strength cast on you, caster level 9");
   await expect(card.getByTestId("cast-rounds")).toContainText("= 540");
-  await expect(card.getByTestId("cast-str-gain")).toContainText("1d6");
+  await expect(card.getByTestId("cast-str-gain")).toHaveText("Entered total4");
   // One entry point: the popover closes, the buff is on the timeline from the current turn.
   await expect(page.getByTestId("add-effect-popover")).toBeHidden();
   await expect(buffBadge(page, "Strength")).toBeVisible();
   await expect(
     buffBadge(page, "Strength").getByTestId("buff-rounds"),
   ).toContainText("540 rounds");
-  await expect.poll(() => effectiveStr(page)).toBeGreaterThan(before);
+  await expect.poll(() => effectiveStr(page)).toBe(before + 4);
   await expect(
     logEntry(page, "Strength received (caster level 9)"),
   ).toBeVisible();
@@ -131,6 +138,12 @@ test("Strength cast on me by a party wizard, found by its French name; a saved e
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await snap(page, "strength-received");
+
+  await page.reload();
+  await logEntry(page, "Strength received (caster level 9)").click();
+  await expect(resultCard(page).getByTestId("cast-entry-buff")).toContainText(
+    "Entered total 4",
+  );
 });
 
 // ADR 0008 step 17: a cast heal goes through the HP ledger. Dice are random: the card says what was

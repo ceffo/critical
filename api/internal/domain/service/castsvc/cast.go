@@ -3,6 +3,7 @@ package castsvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -245,13 +246,20 @@ func (s *service) Receive(ctx context.Context, characterID int64, req ReceiveReq
 	if err != nil {
 		return CastResult{}, fmt.Errorf("get character view: %w", err)
 	}
+	var input *rollInput
+	if req.Preview || req.RollTotals != nil {
+		input = &rollInput{totals: req.RollTotals, preview: req.Preview}
+	}
 	var res CastResult
-	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+	resolve := func(ctx context.Context) error {
 		// ADR 0006 step 10.3: a spell the character is immune to lands on
 		// nothing: no effect, no roll, one entry naming the immunity.
 		if imm := combatsvc.ImmunityTo(c, id); imm != nil {
 			var err error
 			if res, err = s.immune(ctx, id, req.CasterLevel, mode, imm); err != nil {
+				return err
+			}
+			if err := input.finish(); err != nil || req.Preview {
 				return err
 			}
 			res.EntryID, err = s.record(ctx, characterID, res, nil)
@@ -261,15 +269,29 @@ func (s *service) Receive(ctx context.Context, characterID int64, req ReceiveReq
 		var err error
 		res, snaps, err = s.resolve(ctx, characterID, effectReq{
 			spellID: id, casterLevel: req.CasterLevel, groups: c.Groups(), source: SourceReceived, mode: mode,
-			hpMax: c.HPMax,
+			hpMax: c.HPMax, rollInput: input,
 		})
 		if err != nil {
 			return err
 		}
+		if req.Preview {
+			return nil
+		}
 		res.EntryID, err = s.record(ctx, characterID, res, snaps)
 		return err
-	})
+	}
+	if req.Preview {
+		err = resolve(ctx)
+	} else {
+		err = s.Tx.InTx(ctx, resolve)
+	}
 	if err != nil {
+		if prompt, ok := errors.AsType[*RollPrompt](err); ok {
+			if req.Preview {
+				return CastResult{NextRoll: prompt}, nil
+			}
+			return CastResult{}, fmt.Errorf("%w: %w", ErrReceivedRolls, prompt)
+		}
 		return CastResult{}, err
 	}
 	return res, nil
@@ -379,6 +401,7 @@ type effectReq struct {
 	req        CastRequest          // the cast request (item to spend, target AC)
 	extraSlots []int                // the extra slots this cast granted
 	mode       *spelleffectsvc.Mode // the cast-time mode picked (nil: the spell has none)
+	rollInput  *rollInput           // ADR 0008 step 18: totals supplied for a received spell
 	// hpMax is the max HP of the character the effect is about, for the
 	// current HP around a heal on him (ADR 0008 step 17.7).
 	hpMax int
@@ -386,6 +409,10 @@ type effectReq struct {
 	// ledger's sum in this use, before the entry that records them (ADR 0049
 	// step 12): a heal reads the ledger plus it.
 	hpPending int
+}
+
+func (s *service) effectRoller(r effectReq) effectRoller {
+	return effectRoller{dice: s.Dice, level: r.casterLevel, input: r.rollInput}
 }
 
 // modeFor resolves the cast-time mode a cast of spell id names (ADR 0008
@@ -415,27 +442,35 @@ func (s *service) resolve(ctx context.Context, characterID int64, r effectReq) (
 	if err != nil {
 		return CastResult{}, nil, err
 	}
-	snap, err := s.trackRow(ctx, characterID, r, entryRef(entry, hasEffect), &res)
+	row, err := s.planRow(r, entryRef(entry, hasEffect), &res)
 	if err != nil {
 		return CastResult{}, nil, err
 	}
-	if snap != nil {
-		snaps = append(snaps, *snap)
+	if err := r.rollInput.finish(); err != nil {
+		return CastResult{}, nil, err
 	}
-	return res, snaps, nil
+	if row == nil || r.rollInput.isPreview() {
+		return res, snaps, nil
+	}
+	added, snap, err := s.Buffs.Add(ctx, characterID, *row)
+	if err != nil {
+		return CastResult{}, nil, fmt.Errorf("add buff row: %w", err)
+	}
+	if row.OnOther && !res.Buff.Buff.OnOther {
+		// Keep the rolled effect for the caster to tell its recipient.
+		res.Buff.Buff.ID = added.ID
+	} else {
+		res.Buff.Buff = added
+	}
+	res.Buff.Applied, res.Buff.OnOther = !row.OnOther, row.OnOther
+	return res, append(snaps, snap), nil
 }
 
-// trackRow is ADR 0004 step 20: a spell that lasts a number of rounds and
-// put no buff on the character gets a row with no effects, whether or not
-// the engine models what it does. Its rounds are the ones the buff rolled
-// when there is one (a buff cast on someone else), else rolled now at the
-// caster level. A row the character casts on someone else or on an area is
-// marked OnOther (step 20.5); a spell received or added as an effect is on
-// him. The row goes on in the caller's transaction and its snapshot joins
-// the cast's entry, so voiding the cast removes it.
-func (s *service) trackRow(ctx context.Context, characterID int64, r effectReq, entry *spelleffectsvc.Entry, res *CastResult) (*actionlog.Snapshot, error) {
-	if res.Buff != nil && res.Buff.Applied {
-		return nil, nil
+// planRow resolves the buff row before any buff is saved. ADR 0004 step 20
+// also tracks the duration of spells that have no applied effects.
+func (s *service) planRow(r effectReq, entry *spelleffectsvc.Entry, res *CastResult) (*buffsvc.BuffEffect, error) {
+	if res.Buff != nil && res.TextOnly == TextOnlyNone {
+		return &res.Buff.Buff, nil
 	}
 	row := spelleffectsvc.RowOf(entry, res.Spell.Stats.Duration)
 	if row.Rounds == nil {
@@ -446,41 +481,25 @@ func (s *service) trackRow(ctx context.Context, characterID int64, r effectReq, 
 		roll = *res.Buff.Duration
 	} else {
 		var err error
-		if roll, err = s.roll(row.Rounds, r.casterLevel); err != nil {
+		if roll, err = s.effectRoller(r).roll(row.Rounds, RollPrompt{Kind: "duration"}); err != nil {
 			return nil, fmt.Errorf("%s: %w", r.spellID, err)
 		}
 	}
 	if roll.Total <= 0 { // step 20.2
 		return nil, nil
 	}
-	onSelf := true
-	if r.source.casts() {
-		// A buff that was not applied was cast on someone else.
-		castOnOther := res.Buff != nil && row.Effects
-		onSelf = !castOnOther && spelleffectsvc.RowOnSelf(entry, r.onSelf)
+	onOther := r.source.casts() && ((res.Buff != nil && row.Effects) || !spelleffectsvc.RowOnSelf(entry, r.onSelf))
+	effect := &buffsvc.BuffEffect{
+		Name: res.Name, SpellID: r.spellID, Duration: roll.Total, OnOther: onOther,
 	}
-	added, snap, err := s.Buffs.Add(ctx, characterID, buffsvc.BuffEffect{
-		Name: res.Name, SpellID: r.spellID, Duration: roll.Total, OnOther: !onSelf,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("add row: %w", err)
+	if res.Buff == nil {
+		res.Buff = &AppliedBuff{Buff: *effect, Duration: &roll}
 	}
-	switch {
-	case res.Buff == nil:
-		res.Buff = &AppliedBuff{Buff: added, Duration: &roll}
-	case onSelf:
-		// An ability set applied by hand: the row carries none of it.
-		res.Buff.Buff = added
-	default:
-		// The rolls stay to tell the one it landed on; the row is his.
-		res.Buff.Buff.ID = added.ID
-	}
-	res.Buff.Applied, res.Buff.OnOther = onSelf, !onSelf
-	return &snap, nil
+	return effect, nil
 }
 
 // applyEffect applies the spell's effect entry: its buff, damage and cast
-// mechanics. The row of a spell that only lasts is trackRow's.
+// mechanics. Buff rows are persisted by resolve.
 func (s *service) applyEffect(ctx context.Context, characterID int64, r effectReq, spell spellsvc.Spell, entry spelleffectsvc.Entry, hasEffect bool) (CastResult, []actionlog.Snapshot, error) {
 	var err error
 	res := CastResult{
@@ -549,7 +568,7 @@ func (s *service) applyEffect(ctx context.Context, characterID int64, r effectRe
 			res.TextOnly = TextOnlyUtility
 			return res, snaps, nil
 		}
-		res.Damage, err = s.rollDamage(entry, damage, r.casterLevel)
+		res.Damage, err = s.effectRoller(r).rollDamage(entry, damage)
 		if err != nil {
 			return CastResult{}, nil, fmt.Errorf("%s: %w", entry.ID, err)
 		}
@@ -566,7 +585,7 @@ func (s *service) applyEffect(ctx context.Context, characterID int64, r effectRe
 		// ADR 0030 step 2: a by-group gain follows the class group of whoever
 		// receives the spell, which the caster's side does not know when the
 		// spell goes on someone else: it rolls none there.
-		buff, untracked, err := s.rollBuff(entry, r.casterLevel, r.groups, !onSelf)
+		buff, untracked, err := s.effectRoller(r).rollBuff(entry, r.groups, !onSelf)
 		if err != nil {
 			return CastResult{}, nil, fmt.Errorf("%s: %w", entry.ID, err)
 		}
@@ -581,12 +600,7 @@ func (s *service) applyEffect(ctx context.Context, characterID int64, r effectRe
 			res.TextOnly = TextOnlyNotOnSelf
 			return res, snaps, nil
 		}
-		added, snap, err := s.Buffs.Add(ctx, characterID, buff.Buff)
-		if err != nil {
-			return CastResult{}, nil, fmt.Errorf("add buff: %w", err)
-		}
-		buff.Buff, buff.Applied = added, true
-		return res, append(snaps, snap), nil
+		return res, snaps, nil
 	default:
 		// A utility spell tracks nothing, unless casting it did something
 		// (slots granted, an item spent, a to-hit rolled).

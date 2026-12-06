@@ -545,6 +545,148 @@ func TestReceive(t *testing.T) {
 	}
 }
 
+func TestReceive_EnteredRollTotals(t *testing.T) {
+	ctx := context.Background()
+	t.Run("ability gain and duration", func(t *testing.T) {
+		f := newFixture(t)
+		req := castsvc.ReceiveRequest{SpellID: "strength", CasterLevel: 9, Preview: true}
+
+		preview, err := f.svc.Receive(ctx, charID, req)
+		require.NoError(t, err)
+		require.NotNil(t, preview.NextRoll)
+		assert.Equal(t, castsvc.RollPrompt{Kind: "ability", Detail: "str", Formula: "1d6", Min: 1, Max: 6}, *preview.NextRoll)
+
+		req.RollTotals = []int{4}
+		preview, err = f.svc.Receive(ctx, charID, req)
+		require.NoError(t, err)
+		assert.Nil(t, preview.NextRoll)
+		assert.Empty(t, f.added)
+		assert.Empty(t, f.entries)
+
+		req.Preview = false
+		res, err := f.svc.Receive(ctx, charID, req)
+		require.NoError(t, err)
+		require.Len(t, f.added, 1)
+		require.Len(t, f.entries, 1)
+		assert.Equal(t, 540, f.added[0].Duration)
+		assert.Equal(t, intPtr(4), f.added[0].Effects.StrBonus)
+		assert.Equal(t, intPtr(18), f.added[0].Effects.StrMax)
+		assert.Equal(t, &castsvc.Roll{Formula: "1d6", Total: 4, Entered: true}, res.Buff.StrGain)
+		assert.Contains(t, string(f.entries[0].Payload), `"strGainRoll":{"formula":"1d6","dice":[],"total":4,"entered":true}`)
+	})
+
+	t.Run("charges and invalid totals", func(t *testing.T) {
+		f := newFixture(t)
+		req := castsvc.ReceiveRequest{SpellID: "stoneskin", CasterLevel: 10}
+		for _, totals := range [][]int{{}, {10}, {8, 8}} {
+			req.RollTotals = totals
+			_, err := f.svc.Receive(ctx, charID, req)
+			require.ErrorIs(t, err, castsvc.ErrReceivedRolls)
+		}
+		assert.Empty(t, f.added)
+		assert.Empty(t, f.entries)
+
+		req.RollTotals = []int{8}
+		res, err := f.svc.Receive(ctx, charID, req)
+		require.NoError(t, err)
+		require.Len(t, f.added, 1)
+		assert.Equal(t, 8, f.added[0].Charges)
+		assert.True(t, res.Buff.Charges.Entered)
+	})
+
+	t.Run("fixed charges do not prompt or write during preview", func(t *testing.T) {
+		effects, err := spelleffectsadpt.Parse([]byte(`[
+			{"id":"capped_ward","name":"Capped ward","level":2,"kind":"buff","confidence":"high",
+			"target":"self_or_other","duration":{"kind":"rounds","rounds":"3*level"},
+			"charges":{"count":"min(8,1d4+level/3)","unit":"images"}}
+		]`), testGroups)
+		require.NoError(t, err)
+		f := newFixtureWith(t, effects)
+		req := castsvc.ReceiveRequest{SpellID: "capped_ward", CasterLevel: 21, Preview: true}
+		preview, err := f.svc.Receive(ctx, charID, req)
+		require.NoError(t, err)
+		assert.Nil(t, preview.NextRoll)
+		assert.False(t, preview.Buff.Applied)
+		assert.Empty(t, f.added)
+		assert.Empty(t, f.entries)
+
+		req.Preview, req.RollTotals = false, []int{}
+		res, err := f.svc.Receive(ctx, charID, req)
+		require.NoError(t, err)
+		assert.Equal(t, 8, res.Buff.Buff.Charges)
+	})
+
+	t.Run("scaled duration only accepts attainable totals", func(t *testing.T) {
+		effects, err := spelleffectsadpt.Parse([]byte(`[
+			{"id":"fly","name":"Fly","level":3,"kind":"utility","confidence":"high",
+			"target":"self_or_other","duration":{"kind":"rounds","rounds":"10*level+10*1d6"}}
+		]`), testGroups)
+		require.NoError(t, err)
+		f := newFixtureWith(t, effects)
+		req := castsvc.ReceiveRequest{SpellID: "fly", CasterLevel: 5, RollTotals: []int{61}}
+		_, err = f.svc.Receive(ctx, charID, req)
+		require.ErrorIs(t, err, castsvc.ErrReceivedRolls)
+		assert.Empty(t, f.added)
+		assert.Empty(t, f.entries)
+
+		req.RollTotals = []int{70}
+		res, err := f.svc.Receive(ctx, charID, req)
+		require.NoError(t, err)
+		assert.Equal(t, 70, res.Buff.Buff.Duration)
+	})
+
+	t.Run("damage parts", func(t *testing.T) {
+		f := newFixture(t)
+		req := castsvc.ReceiveRequest{
+			SpellID: forceMissiles.SpellID, CasterLevel: 10, RollTotals: []int{8}, Preview: true,
+		}
+		preview, err := f.svc.Receive(ctx, charID, req)
+		require.NoError(t, err)
+		require.NotNil(t, preview.NextRoll)
+		assert.Equal(t, 2, preview.NextRoll.Instance)
+		assert.Equal(t, 1, preview.NextRoll.Part)
+		assert.Empty(t, f.entries)
+
+		req.RollTotals, req.Preview = []int{8, 4}, false
+		res, err := f.svc.Receive(ctx, charID, req)
+		require.NoError(t, err)
+		assert.Equal(t, 32, res.Damage.Total)
+		assert.Equal(t, intPtr(12), res.Damage.TotalOnSave)
+	})
+
+	t.Run("damage steps and rolled duration", func(t *testing.T) {
+		f := newFixture(t)
+		req := castsvc.ReceiveRequest{
+			SpellID: incendiaryCloud.SpellID, CasterLevel: 2, RollTotals: []int{4, 7, 3}, Preview: true,
+		}
+		preview, err := f.svc.Receive(ctx, charID, req)
+		require.NoError(t, err)
+		require.NotNil(t, preview.NextRoll)
+		assert.Equal(t, "duration", preview.NextRoll.Kind)
+		assert.Empty(t, f.added)
+
+		req.RollTotals, req.Preview = []int{4, 7, 3, 9}, false
+		res, err := f.svc.Receive(ctx, charID, req)
+		require.NoError(t, err)
+		assert.Equal(t, 14, res.Damage.Total)
+		assert.Equal(t, 9, res.Buff.Buff.Duration)
+		assert.True(t, res.Buff.Duration.Entered)
+	})
+
+	t.Run("heal", func(t *testing.T) {
+		f := healFixture(t, 15)
+		res, err := f.svc.Receive(ctx, charID, castsvc.ReceiveRequest{
+			SpellID: "cure_by_level", CasterLevel: 9, RollTotals: []int{12},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, intPtr(17), res.Heal.HPAfter)
+		assert.True(t, res.Heal.Roll.Entered)
+		require.Len(t, f.entries, 2)
+		assert.Equal(t, 12, f.entries[1].HPDelta)
+		assert.Contains(t, string(f.entries[1].Payload), `"constant":9,"total":12,"entered":true`)
+	})
+}
+
 func TestReceive_LogPayload(t *testing.T) {
 	f := newFixture(t, 4)
 	_, err := f.svc.Receive(context.Background(), charID, castsvc.ReceiveRequest{SpellID: "strength", CasterLevel: 9})

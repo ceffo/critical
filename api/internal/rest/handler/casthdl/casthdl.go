@@ -98,6 +98,20 @@ type ReceiveRequestDTO struct {
 	CasterLevel int    `json:"casterLevel"`
 	// Mode: the cast-time mode the caster picked (omitted: the first).
 	Mode string `json:"mode,omitempty"`
+	// A present list (including []) uses the caster's totals instead of dice.
+	RollTotals []int `json:"rollTotals"`
+	Preview    bool  `json:"preview,omitempty"`
+}
+
+type receivedRollDTO struct {
+	Kind     string `json:"kind"`
+	Detail   string `json:"detail,omitempty"`
+	Round    int    `json:"round,omitempty"`
+	Instance int    `json:"instance,omitempty"`
+	Part     int    `json:"part,omitempty"`
+	Formula  string `json:"formula"`
+	Min      int    `json:"min"`
+	Max      int    `json:"max"`
 }
 
 // Cast spends slot {id} and applies its spell.
@@ -127,9 +141,25 @@ func Receive(charID CharacterIDFunc, svc castSvc) render.HandlerFunc {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			return render.BadRequestError("invalid JSON body")
 		}
-		res, err := svc.Receive(r.Context(), charID(r), castsvc.ReceiveRequest{SpellID: body.SpellID, CasterLevel: body.CasterLevel, Mode: body.Mode})
+		res, err := svc.Receive(r.Context(), charID(r), castsvc.ReceiveRequest{
+			SpellID: body.SpellID, CasterLevel: body.CasterLevel, Mode: body.Mode,
+			RollTotals: body.RollTotals, Preview: body.Preview,
+		})
 		if err != nil {
 			return err
+		}
+		if body.Preview {
+			var next *receivedRollDTO
+			if p := res.NextRoll; p != nil {
+				next = &receivedRollDTO{
+					Kind: p.Kind, Detail: p.Detail, Round: p.Round, Instance: p.Instance, Part: p.Part,
+					Formula: p.Formula, Min: p.Min, Max: p.Max,
+				}
+			}
+			render.OK(r.Context(), w, struct {
+				NextRoll *receivedRollDTO `json:"nextRoll"`
+			}{NextRoll: next})
+			return nil
 		}
 		render.OK(r.Context(), w, newCastAnswer(res))
 		return nil

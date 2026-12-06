@@ -272,9 +272,6 @@ test("create a bard through the creation route, switch to the first and back, re
   await chooseLanguage(page, "fr");
   await page.getByRole("tab", { name: "Compétences" }).click();
   await expect(page.getByTestId("bard-percent-climb_walls")).toHaveText("75 %");
-  await expect(page.getByTestId("skill-armor")).toHaveText(
-    "Armure des talents : Aucune",
-  );
   await snap(page, "new-bard-skills-fr");
 
   // The roster: a card per character, "En jeu" on the current one, Jouer on the others.

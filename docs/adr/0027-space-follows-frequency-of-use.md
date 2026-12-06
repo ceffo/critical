@@ -399,6 +399,9 @@ Per screen, the user's words (the work items of the layout pass carry the full t
        transparency over a short tab), so that tab scrolls inside the act panel; the page does not.
        _(Amended 2026-11-11: the budget, its warnings and the editors moved to the spend dialog of
        ADR 0037 step 15; the tab shows the rows and each skill's terms only.)_
+       _(Amended 2026-12-05: talent rows show the name and final percentage, with a warning when
+       armour blocks the roll. The calculation terms and armour summary are available in the
+       Skills activity.)_
     4. Rows look clickable (the shared row affordance).
 
     *Implementation note (2026-10-17):* the rows are the saves' clickable row (a raised stripe, hover

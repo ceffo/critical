@@ -18,12 +18,12 @@
 # (ADR 0024 step 7). Without the `catalogue` context the build stops at the stage below.
 
 # Overridden by `--build-context catalogue=<dir>`; reached only when that input is missing.
-FROM alpine:3.24 AS catalogue
+FROM alpine:3.25 AS catalogue
 RUN echo "error: no spell catalogue given. Pass --build-context catalogue=<dir holding catalogue.json>" \
          "(api/testdata for the fixture, .catalogue for the real one)." >&2 && exit 1
 
 # Overridden by `--build-context changelog=<dir>`; the default is the empty changelog, not an error.
-FROM alpine:3.24 AS changelog
+FROM alpine:3.25 AS changelog
 RUN echo '{"versions":[]}' > changelog.json
 
 FROM node:26-alpine AS web
@@ -49,7 +49,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
 # The root-admin script (ADR 0029 step 5.1), run in a machine by `just fly-root-admin` (docs/deploy.md).
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/critical-rootadmin ./cmd/rootadmin
 
-FROM alpine:3.24
+FROM alpine:3.25
 # The PostgreSQL client of the cluster's major version (17): the promotion's restore point runs pg_dump
 # (and pg_restore --list) from this image in a console machine (scripts/restore-point.sh, ADR 0024 step 4.2).
 RUN apk add --no-cache postgresql17-client
